@@ -6,32 +6,54 @@
   const countEl = document.getElementById("count");
 
   const MAX_ON_SCREEN = 30;
+  const HISTORY_SHOWN = 8;
+  const MAX_SEEN = 1000;
+  const TOP_MARGIN = 70;      // keep clear of the header
+  const BOTTOM_MARGIN = 130;  // keep clear of the input
+  const SIDE_MARGIN = 24;
+
+  // Messages already shown. Keyed by server boot + id, because ids restart
+  // at 1 whenever the server restarts.
   const seen = new Set();
+  const keyOf = (msg) => `${msg.boot}:${msg.id}`;
+
+  function remember(key) {
+    seen.add(key);
+    if (seen.size > MAX_SEEN) seen.delete(seen.values().next().value);
+  }
 
   // How long a message stays visible: longer messages linger longer.
   const lifetime = (text) => Math.min(30000, 9000 + text.length * 120);
 
-  // Find a spot that doesn't overlap the messages already on screen.
-  function place(el) {
+  function bounds(el) {
     const W = window.innerWidth;
     const H = window.innerHeight;
-    const top = 70;             // keep clear of the header
-    const bottom = H - 130;     // keep clear of the input
+    return {
+      minX: SIDE_MARGIN,
+      maxX: Math.max(SIDE_MARGIN, W - el.offsetWidth - SIDE_MARGIN),
+      minY: TOP_MARGIN,
+      maxY: Math.max(TOP_MARGIN, H - BOTTOM_MARGIN - el.offsetHeight),
+    };
+  }
+
+  // Find a spot that doesn't overlap the messages already on screen.
+  function place(el) {
+    const b = bounds(el);
     const w = el.offsetWidth;
     const h = el.offsetHeight;
-    const others = [...voidEl.querySelectorAll(".msg:not(.out)")]
+    const others = [...voidEl.querySelectorAll(".msg")]
       .filter((o) => o !== el)
-      .map((o) => o.getBoundingClientRect());
+      .map((o) => ({ x: o.offsetLeft, y: o.offsetTop, w: o.offsetWidth, h: o.offsetHeight }));
 
-    let best = null;
+    let best = { x: b.minX, y: b.minY };
     let bestOverlap = Infinity;
     for (let i = 0; i < 40; i++) {
-      const x = 24 + Math.random() * Math.max(0, W - w - 48);
-      const y = top + Math.random() * Math.max(0, bottom - top - h);
+      const x = b.minX + Math.random() * (b.maxX - b.minX);
+      const y = b.minY + Math.random() * (b.maxY - b.minY);
       let overlap = 0;
       for (const r of others) {
-        const ox = Math.max(0, Math.min(x + w, r.right) - Math.max(x, r.left));
-        const oy = Math.max(0, Math.min(y + h, r.bottom) - Math.max(y, r.top));
+        const ox = Math.max(0, Math.min(x + w, r.x + r.w) - Math.max(x, r.x));
+        const oy = Math.max(0, Math.min(y + h, r.y + r.h) - Math.max(y, r.y));
         overlap += ox * oy;
       }
       if (overlap < bestOverlap) {
@@ -44,15 +66,30 @@
     el.style.top = `${best.y}px`;
   }
 
+  // After a resize or rotation, pull messages back inside the screen.
+  let resizeTimer;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      for (const el of voidEl.querySelectorAll(".msg")) {
+        const b = bounds(el);
+        el.style.left = `${Math.min(Math.max(el.offsetLeft, b.minX), b.maxX)}px`;
+        el.style.top = `${Math.min(Math.max(el.offsetTop, b.minY), b.maxY)}px`;
+      }
+    }, 150);
+  });
+
   function fadeOut(el) {
+    if (el.classList.contains("out")) return;
     el.classList.remove("in");
     el.classList.add("out");
     setTimeout(() => el.remove(), 3200);
   }
 
   function show(msg) {
-    if (seen.has(msg.id)) return;
-    seen.add(msg.id);
+    const key = keyOf(msg);
+    if (seen.has(key)) return;
+    remember(key);
 
     const live = voidEl.querySelectorAll(".msg:not(.out)");
     if (live.length >= MAX_ON_SCREEN) fadeOut(live[0]);
@@ -66,22 +103,40 @@
     setTimeout(() => fadeOut(el), lifetime(msg.text));
   }
 
-  // Live stream from the server.
-  const stream = new EventSource("/stream");
+  // Live stream from the server. EventSource retries network drops by itself,
+  // but gives up for good if the server answers with an error (as Render does
+  // while waking up), so reconnect manually when that happens.
+  let stream;
+  let retryDelay = 3000;
 
-  stream.addEventListener("history", (e) => {
-    const recent = JSON.parse(e.data).slice(-8);
-    recent.forEach((msg, i) => setTimeout(() => show(msg), i * 700));
-  });
+  function connect() {
+    stream = new EventSource("/stream");
 
-  stream.onmessage = (e) => show(JSON.parse(e.data));
+    stream.onopen = () => { retryDelay = 3000; };
 
-  stream.addEventListener("count", (e) => {
-    const n = Number(e.data);
-    countEl.textContent = n === 1 ? "just you" : `${n} in the void`;
-  });
+    stream.addEventListener("history", (e) => {
+      // On a reconnect this is resent, so show only what we missed.
+      const missed = JSON.parse(e.data).filter((m) => !seen.has(keyOf(m))).slice(-HISTORY_SHOWN);
+      missed.forEach((msg, i) => setTimeout(() => show(msg), i * 700));
+    });
 
-  stream.onerror = () => { countEl.textContent = "reconnecting…"; };
+    stream.onmessage = (e) => show(JSON.parse(e.data));
+
+    stream.addEventListener("count", (e) => {
+      const n = Number(e.data);
+      countEl.textContent = n === 1 ? "just you" : `${n} in the void`;
+    });
+
+    stream.onerror = () => {
+      countEl.textContent = "reconnecting…";
+      if (stream.readyState === EventSource.CLOSED) {
+        setTimeout(connect, retryDelay);
+        retryDelay = Math.min(retryDelay * 2, 30000);
+      }
+    };
+  }
+
+  connect();
 
   // Sending.
   let statusTimer;

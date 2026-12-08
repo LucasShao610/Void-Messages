@@ -44,6 +44,8 @@ h1 {
   font-size: 1rem;
   line-height: 1.5;
   overflow-wrap: anywhere;
+  overflow: hidden;        /* keep stacked accent marks from spilling over */
+  max-height: 12em;
   opacity: 0;
   transform: translateY(0.75rem);
   transition: opacity 1.6s ease, transform 1.6s ease;

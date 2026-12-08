@@ -35,13 +35,18 @@ These are constants at the top of `server.js`:
 | ---------------- | ------- | ---------------------------------------- |
 | `MAX_LENGTH`     | 280     | Max characters per message               |
 | `RATE_LIMIT_MS`  | 3000    | Minimum time between messages per IP     |
+| `GLOBAL_MAX_PER_SEC` | 20  | Site-wide cap on messages per second     |
 | `HISTORY_SIZE`   | 20      | Recent messages kept for new visitors    |
+| `HISTORY_MAX_AGE_MS` | 30 min | Older messages aren't replayed        |
+| `MAX_CLIENTS` / `MAX_CLIENTS_PER_IP` | 1000 / 20 | Open connections allowed |
 
 Environment variables:
 
 - `PORT`: the port to listen on (default 3000).
 - `TRUST_PROXY=1`: set this when the site runs behind a reverse proxy, so
-  rate limiting uses the real client IP from `X-Forwarded-For`.
+  rate limiting uses the real client IP (`True-Client-IP`, then the first
+  `X-Forwarded-For` entry). Never set it without a proxy in front: anyone
+  could fake those headers.
 
 ## Deploying
 
