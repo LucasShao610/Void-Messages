@@ -1,0 +1,92 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  height: 100%;
+  background: #000;
+  color: #fff;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  overflow: hidden;
+}
+
+header {
+  position: fixed;
+  top: 1.25rem;
+  left: 1.5rem;
+  right: 1.5rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  z-index: 2;
+  pointer-events: none;
+}
+
+h1 {
+  font-size: 0.8rem;
+  font-weight: 400;
+  letter-spacing: 0.3em;
+  text-transform: lowercase;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+#count {
+  font-size: 0.75rem;
+  color: rgba(255, 255, 255, 0.3);
+}
+
+#void {
+  position: fixed;
+  inset: 0;
+}
+
+.msg {
+  position: absolute;
+  max-width: min(22rem, 80vw);
+  font-size: 1rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  opacity: 0;
+  transform: translateY(0.75rem);
+  transition: opacity 1.6s ease, transform 1.6s ease;
+}
+
+.msg.in { opacity: 0.9; transform: translateY(0); }
+.msg.out { opacity: 0; transform: translateY(-1.5rem); transition-duration: 3s; }
+
+form {
+  position: fixed;
+  left: 50%;
+  bottom: 2rem;
+  transform: translateX(-50%);
+  width: min(36rem, calc(100vw - 3rem));
+  z-index: 2;
+}
+
+#input {
+  width: 100%;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.25);
+  color: #fff;
+  font: inherit;
+  font-size: 1rem;
+  padding: 0.6rem 0;
+  outline: none;
+  text-align: center;
+  transition: border-color 0.3s;
+}
+
+#input:focus { border-bottom-color: rgba(255, 255, 255, 0.7); }
+#input::placeholder { color: rgba(255, 255, 255, 0.3); }
+
+#status {
+  display: block;
+  min-height: 1rem;
+  margin-top: 0.5rem;
+  font-size: 0.7rem;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.4);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .msg, .msg.out { transition: opacity 0.4s; transform: none; }
+}

@@ -1,0 +1,51 @@
+# Void Messages
+
+Send a thought into the void. Everyone on the site sees it.
+
+A minimalist, real-time message board: a black screen where anonymous messages
+from every visitor fade in, drift, and disappear.
+
+## Run it
+
+Requires Node.js 18+. There are no dependencies to install.
+
+```
+npm start
+```
+
+Then open http://localhost:3000. Open it in two windows to see messages
+appear in both.
+
+## How it works
+
+- `server.js`: a plain Node HTTP server.
+  - `POST /send`: accepts `{ "text": "..." }`, cleans it, and broadcasts it.
+  - `GET /stream`: a Server-Sent Events stream that pushes every message,
+    the last few messages to new visitors, and the live visitor count.
+- `public/`: the page (`index.html`, `style.css`, `app.js`).
+
+Messages are kept in memory only (the last 20), so nothing is stored on disk
+and a restart clears the void.
+
+## Settings
+
+These are constants at the top of `server.js`:
+
+| Setting          | Default | Meaning                                  |
+| ---------------- | ------- | ---------------------------------------- |
+| `MAX_LENGTH`     | 280     | Max characters per message               |
+| `RATE_LIMIT_MS`  | 3000    | Minimum time between messages per IP     |
+| `HISTORY_SIZE`   | 20      | Recent messages kept for new visitors    |
+
+Environment variables:
+
+- `PORT`: the port to listen on (default 3000).
+- `TRUST_PROXY=1`: set this when the site runs behind a reverse proxy, so
+  rate limiting uses the real client IP from `X-Forwarded-For`.
+
+## Deploying
+
+The server runs as a single Node process and needs a host that allows
+long-lived connections (for example Render, Railway, Fly.io, or a VPS).
+Serverless platforms that cut connections after a few seconds are not a good
+fit for the live stream.

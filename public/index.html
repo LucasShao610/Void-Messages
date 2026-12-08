@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Void Messages</title>
+  <meta name="description" content="Send a thought into the void. Everyone sees it.">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1>void messages</h1>
+    <span id="count" aria-live="polite"></span>
+  </header>
+
+  <main id="void" aria-live="polite" aria-label="Messages from others"></main>
+
+  <form id="form" autocomplete="off">
+    <input id="input" type="text" maxlength="280" placeholder="say something into the void…" aria-label="Your message">
+    <span id="status" role="status"></span>
+  </form>
+
+  <script src="/app.js"></script>
+</body>
+</html>
