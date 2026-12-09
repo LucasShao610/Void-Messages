@@ -1,11 +1,13 @@
 # Void Messages
+Hosted with Render
+Visit https://void-messages.onrender.com
 
 Send a thought into the void. Everyone on the site sees it.
 
 A minimalist, real-time message board: a black screen where anonymous messages
 from every visitor fade in, drift, and disappear.
 
-## Run it
+## Run it locally
 
 Requires Node.js 18+. There are no dependencies to install.
 
