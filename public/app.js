@@ -5,12 +5,17 @@
   const statusEl = document.getElementById("status");
   const countEl = document.getElementById("count");
 
-  const MAX_ON_SCREEN = 30;
+  const header = document.querySelector("header");
+
   const HISTORY_SHOWN = 8;
   const MAX_SEEN = 1000;
-  const TOP_MARGIN = 70;      // keep clear of the header
-  const BOTTOM_MARGIN = 130;  // keep clear of the input
   const SIDE_MARGIN = 24;
+  const GAP = 16;             // space kept clear around the header and input
+
+  // Fewer messages at once on small screens: about one per phone-palm of space,
+  // from 6 on a small phone up to 30 on a large monitor.
+  const maxOnScreen = () =>
+    Math.max(6, Math.min(30, Math.floor((window.innerWidth * window.innerHeight) / 35000)));
 
   // Messages already shown. Keyed by server boot + id, because ids restart
   // at 1 whenever the server restarts.
@@ -25,16 +30,36 @@
   // How long a message stays visible: longer messages linger longer.
   const lifetime = (text) => Math.min(30000, 9000 + text.length * 120);
 
+  // The free area between the header and the input box, measured live so it
+  // follows notches, phone toolbars and an open keyboard.
   function bounds(el) {
     const W = window.innerWidth;
-    const H = window.innerHeight;
+    const minY = header.getBoundingClientRect().bottom + GAP;
+    const formTop = form.getBoundingClientRect().top;
     return {
       minX: SIDE_MARGIN,
       maxX: Math.max(SIDE_MARGIN, W - el.offsetWidth - SIDE_MARGIN),
-      minY: TOP_MARGIN,
-      maxY: Math.max(TOP_MARGIN, H - BOTTOM_MARGIN - el.offsetHeight),
+      minY,
+      maxY: Math.max(minY, formTop - GAP - el.offsetHeight),
     };
   }
+
+  // iPhones don't shrink the page when the keyboard opens; they cover it.
+  // Lift the input box above the keyboard while typing.
+  function updateKeyboard() {
+    const vv = window.visualViewport;
+    let kb = 0;
+    if (vv && document.activeElement === input) {
+      kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+    }
+    document.documentElement.style.setProperty("--kb", `${kb}px`);
+  }
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", updateKeyboard);
+    window.visualViewport.addEventListener("scroll", updateKeyboard);
+  }
+  input.addEventListener("focus", () => setTimeout(updateKeyboard, 300));
+  input.addEventListener("blur", updateKeyboard);
 
   // Find a spot that doesn't overlap the messages already on screen.
   function place(el) {
@@ -66,11 +91,16 @@
     el.style.top = `${best.y}px`;
   }
 
-  // After a resize or rotation, pull messages back inside the screen.
+  // After a rotation or window resize, pull messages back inside the screen.
+  // Height-only changes are skipped: on phones those are the keyboard or the
+  // browser toolbar sliding in and out, and messages shouldn't jump around.
   let resizeTimer;
+  let lastWidth = window.innerWidth;
   window.addEventListener("resize", () => {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
+      if (window.innerWidth === lastWidth) return;
+      lastWidth = window.innerWidth;
       for (const el of voidEl.querySelectorAll(".msg")) {
         const b = bounds(el);
         el.style.left = `${Math.min(Math.max(el.offsetLeft, b.minX), b.maxX)}px`;
@@ -92,7 +122,7 @@
     remember(key);
 
     const live = voidEl.querySelectorAll(".msg:not(.out)");
-    if (live.length >= MAX_ON_SCREEN) fadeOut(live[0]);
+    for (let i = 0; i <= live.length - maxOnScreen(); i++) fadeOut(live[i]);
 
     const el = document.createElement("p");
     el.className = "msg";

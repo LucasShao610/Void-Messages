@@ -1,21 +1,35 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
+html {
+  -webkit-text-size-adjust: 100%;   /* stop phones enlarging text in landscape */
+  text-size-adjust: 100%;
+}
+
 html, body {
   height: 100%;
   background: #000;
   color: #fff;
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   overflow: hidden;
+  overscroll-behavior: none;        /* no pull-to-refresh or rubber-banding */
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Pin the page so phones don't scroll it when the keyboard opens. */
+body {
+  position: fixed;
+  inset: 0;
 }
 
 header {
   position: fixed;
-  top: 1.25rem;
-  left: 1.5rem;
-  right: 1.5rem;
+  top: calc(1.25rem + env(safe-area-inset-top));
+  left: calc(1.5rem + env(safe-area-inset-left));
+  right: calc(1.5rem + env(safe-area-inset-right));
   display: flex;
   justify-content: space-between;
   align-items: baseline;
+  gap: 1rem;
   z-index: 2;
   pointer-events: none;
 }
@@ -25,11 +39,13 @@ h1 {
   font-weight: 400;
   letter-spacing: 0.3em;
   text-transform: lowercase;
+  white-space: nowrap;
   color: rgba(255, 255, 255, 0.45);
 }
 
 #count {
   font-size: 0.75rem;
+  white-space: nowrap;
   color: rgba(255, 255, 255, 0.3);
 }
 
@@ -40,37 +56,40 @@ h1 {
 
 .msg {
   position: absolute;
-  max-width: min(22rem, 80vw);
+  max-width: min(22rem, calc(100vw - 3rem));
   font-size: 1rem;
   line-height: 1.5;
   overflow-wrap: anywhere;
   overflow: hidden;        /* keep stacked accent marks from spilling over */
-  max-height: 12em;
   opacity: 0;
   transform: translateY(0.75rem);
   transition: opacity 1.6s ease, transform 1.6s ease;
 }
 
 .msg.in { opacity: 0.9; transform: translateY(0); }
-.msg.out { opacity: 0; transform: translateY(-1.5rem); transition-duration: 3s; }
+.msg.out { opacity: 0; transform: translateY(-0.75rem); transition-duration: 3s; }
 
 form {
   position: fixed;
   left: 50%;
-  bottom: 2rem;
+  /* --kb is the height of an on-screen keyboard that covers the page (set in app.js) */
+  bottom: calc(2rem + env(safe-area-inset-bottom) + var(--kb, 0px));
   transform: translateX(-50%);
   width: min(36rem, calc(100vw - 3rem));
   z-index: 2;
 }
 
 #input {
+  -webkit-appearance: none;
+  appearance: none;
+  border-radius: 0;        /* no rounded box on iPhones */
   width: 100%;
   background: transparent;
   border: none;
   border-bottom: 1px solid rgba(255, 255, 255, 0.25);
   color: #fff;
   font: inherit;
-  font-size: 1rem;
+  font-size: max(16px, 1rem);   /* under 16px makes iPhones zoom in on tap */
   padding: 0.6rem 0;
   outline: none;
   text-align: center;
@@ -87,6 +106,13 @@ form {
   font-size: 0.7rem;
   text-align: center;
   color: rgba(255, 255, 255, 0.4);
+}
+
+/* Phones */
+@media (max-width: 480px) {
+  .msg { font-size: 0.9rem; line-height: 1.45; }
+  h1 { letter-spacing: 0.2em; }
+  form { bottom: calc(1.25rem + env(safe-area-inset-bottom) + var(--kb, 0px)); }
 }
 
 @media (prefers-reduced-motion: reduce) {
