@@ -22,6 +22,11 @@ appear in both.
   - `POST /send`: accepts `{ "text": "..." }`, cleans it, and broadcasts it.
   - `GET /stream`: a Server-Sent Events stream that pushes every message,
     the last few messages to new visitors, and the live visitor count.
+- `wordfilter.js`: the profanity filter. Swear words are starred out
+  ("f***"); messages with hateful slurs are refused. It sees through
+  capitals, accents, leetspeak, stretched letters and spaced-out letters.
+  Edit the `WORDS` list to change what's caught, and `ALLOWED` to let an
+  innocent word through.
 - `public/`: the page (`index.html`, `style.css`, `app.js`).
 
 Messages are kept in memory only (the last 20), so nothing is stored on disk

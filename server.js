@@ -4,6 +4,7 @@
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
+const { filterMessage } = require("./wordfilter");
 
 const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -207,6 +208,12 @@ function handleSend(req, res) {
     if (!text) return reject(400, "Say something.");
 
     done = true;
+    const filtered = filterMessage(text);
+    if (filtered.blocked) {
+      // Keeps the rate-limit slot used, so retrying variations is slow.
+      return sendJson(res, 422, { error: "That message won't reach the void." });
+    }
+    text = filtered.text;
     const msg = { boot: BOOT, id: nextId++, text, t: now };
     history.push(msg);
     if (history.length > HISTORY_SIZE) history.shift();
