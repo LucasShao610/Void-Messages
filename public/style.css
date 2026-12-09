@@ -1,3 +1,18 @@
+/* =============================================================================
+   Void Messages: the look of the page
+   =============================================================================
+
+   Black background, white monospace text. Every piece is "fixed": pinned to a
+   spot on the screen rather than flowing down a page, because the page never
+   scrolls. The header sits at the top, the input box at the bottom, and
+   messages float in the space between (app.js picks where).
+
+   Units: 1rem is the browser's base text size, usually 16 pixels. "env(safe-
+   area-inset-...)" is the space a phone needs kept clear for its notch or
+   home bar; it's 0 on screens without one.
+*/
+
+/* Start from a clean slate: no default spacing, and sizes include padding. */
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
 html {
@@ -10,9 +25,9 @@ html, body {
   background: #000;
   color: #fff;
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  overflow: hidden;
+  overflow: hidden;                 /* the page never scrolls */
   overscroll-behavior: none;        /* no pull-to-refresh or rubber-banding */
-  -webkit-tap-highlight-color: transparent;
+  -webkit-tap-highlight-color: transparent; /* no grey flash when tapping on phones */
 }
 
 /* Pin the page so phones don't scroll it when the keyboard opens. */
@@ -21,17 +36,19 @@ body {
   inset: 0;
 }
 
+/* ---- Top bar: "void messages" on the left, the visitor count on the right ---- */
+
 header {
   position: fixed;
   top: calc(1.25rem + env(safe-area-inset-top));
   left: calc(1.5rem + env(safe-area-inset-left));
   right: calc(1.5rem + env(safe-area-inset-right));
-  display: flex;
-  justify-content: space-between;
+  display: flex;                    /* lay the two items out in a row... */
+  justify-content: space-between;   /* ...pushed to opposite ends */
   align-items: baseline;
   gap: 1rem;
-  z-index: 2;
-  pointer-events: none;
+  z-index: 2;                       /* in front of messages */
+  pointer-events: none;             /* clicks pass straight through it */
 }
 
 h1 {
@@ -40,7 +57,7 @@ h1 {
   letter-spacing: 0.3em;
   text-transform: lowercase;
   white-space: nowrap;
-  color: rgba(255, 255, 255, 0.45);
+  color: rgba(255, 255, 255, 0.45); /* white at 45% strength: a soft grey */
 }
 
 #count {
@@ -49,36 +66,47 @@ h1 {
   color: rgba(255, 255, 255, 0.3);
 }
 
+/* ---- The void: the full-screen area messages float in ---- */
+
 #void {
   position: fixed;
-  inset: 0;
+  inset: 0;                         /* stretch to all four edges */
 }
 
+/* One message. app.js sets its left/top position. */
 .msg {
   position: absolute;
-  max-width: min(22rem, calc(100vw - 3rem));
+  max-width: min(22rem, calc(100vw - 3rem)); /* 22rem wide at most, narrower on phones */
   font-size: 1rem;
   line-height: 1.5;
-  overflow-wrap: anywhere;
+  overflow-wrap: anywhere;          /* break very long words instead of overflowing */
   overflow: hidden;        /* keep stacked accent marks from spilling over */
+
+  /* Starting state: invisible and slightly low. */
   opacity: 0;
   transform: translateY(0.75rem);
+  /* Changes to opacity and position animate over 1.6 seconds. */
   transition: opacity 1.6s ease, transform 1.6s ease;
 }
 
+/* app.js adds "in" just after creating a message: it fades in and rises into place. */
 .msg.in { opacity: 0.9; transform: translateY(0); }
+/* ...and swaps it for "out" when its time is up: it fades away over 3 s, drifting up. */
 .msg.out { opacity: 0; transform: translateY(-0.75rem); transition-duration: 3s; }
+
+/* ---- The input area at the bottom ---- */
 
 form {
   position: fixed;
   left: 50%;
   /* --kb is the height of an on-screen keyboard that covers the page (set in app.js) */
   bottom: calc(2rem + env(safe-area-inset-bottom) + var(--kb, 0px));
-  transform: translateX(-50%);
+  transform: translateX(-50%);      /* with left: 50%, this centres it */
   width: min(36rem, calc(100vw - 3rem));
   z-index: 2;
 }
 
+/* The text box: no box at all, just a faint line underneath. */
 #input {
   -webkit-appearance: none;
   appearance: none;
@@ -96,25 +124,30 @@ form {
   transition: border-color 0.3s;
 }
 
+/* While typing, the line gets brighter. */
 #input:focus { border-bottom-color: rgba(255, 255, 255, 0.7); }
 #input::placeholder { color: rgba(255, 255, 255, 0.3); }
 
+/* The short note under the box ("released", errors). */
 #status {
   display: block;
-  min-height: 1rem;
+  min-height: 1rem;                 /* keeps its space even when empty, so nothing jumps */
   margin-top: 0.5rem;
   font-size: 0.7rem;
   text-align: center;
   color: rgba(255, 255, 255, 0.4);
 }
 
-/* Phones */
+/* ---- Adjustments ---- */
+
+/* Phones (screens up to 480 pixels wide): slightly smaller text and spacing. */
 @media (max-width: 480px) {
   .msg { font-size: 0.9rem; line-height: 1.45; }
   h1 { letter-spacing: 0.2em; }
   form { bottom: calc(1.25rem + env(safe-area-inset-bottom) + var(--kb, 0px)); }
 }
 
+/* People who've asked their device for less motion: fade only, no drifting. */
 @media (prefers-reduced-motion: reduce) {
   .msg, .msg.out { transition: opacity 0.4s; transform: none; }
 }

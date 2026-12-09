@@ -1,26 +1,53 @@
 <!DOCTYPE html>
+<!--
+  Void Messages: the page itself.
+
+  This only sets out the parts of the page. The look comes from style.css,
+  and everything that moves (messages arriving, sending) is done by app.js.
+-->
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <!--
+    Viewport settings for phones:
+    - width=device-width, initial-scale=1: use the phone's real width instead
+      of pretending to be a desktop screen and zooming out.
+    - viewport-fit=cover: fill the whole screen, including around a notch
+      (style.css then keeps the header and input box clear of it).
+    - interactive-widget=resizes-content: on Android, shrink the page when the
+      keyboard opens so the input box stays visible.
+  -->
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <!-- Colours the phone's browser bar black to match the page. -->
   <meta name="theme-color" content="#000000">
   <title>Void Messages</title>
+  <!-- The summary search engines and link previews show. -->
   <meta name="description" content="Send a thought into the void. Everyone sees it.">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+  <!-- Top bar: the site name and the live visitor count. -->
   <header>
     <h1>void messages</h1>
+    <!-- aria-live: screen readers announce changes to the count. -->
     <span id="count" aria-live="polite"></span>
   </header>
 
+  <!-- Messages are added in here by app.js as they arrive. -->
   <main id="void" aria-live="polite" aria-label="Messages from others"></main>
 
+  <!--
+    The text box. Pressing Enter "submits" the form, which app.js catches
+    and sends to the server. maxlength stops typing past 280 characters;
+    the server enforces the same limit in case someone gets round it.
+  -->
   <form id="form" autocomplete="off">
     <input id="input" type="text" maxlength="280" placeholder="say something into the void…" aria-label="Your message">
+    <!-- Short notes after sending: "released" or an error. -->
     <span id="status" role="status"></span>
   </form>
 
+  <!-- Loaded last, so all the parts above already exist when it runs. -->
   <script src="/app.js"></script>
 </body>
 </html>

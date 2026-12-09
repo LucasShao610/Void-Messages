@@ -66,10 +66,12 @@ const ALLOWED = new Set([
   "spicy", "spice", "spices", "spiced", "pricked", "pricking",
 ]);
 
+// Starts and endings a "word"-mode word may have and still be caught,
+// e.g. "dumb" + ass, dick + "head", bitch + "y". The "?" makes each optional.
 const PREFIXES = "(?:dumb|jack|smart|fat|lard|bad|horse|bull)?";
 const SUFFIXES = "(?:s|es|ed|d|ing|in|er|ers|y|ie|ies|ty|ties|head|heads|hole|holes|face|wad|bag|hat)?";
 
-// Look-alike characters -> the letter they imitate.
+// Look-alike characters -> the letter they imitate, so "sh1t" reads as "shit".
 const LOOKALIKES = {
   "0": "o", "1": "i", "!": "i", "|": "i", "3": "e", "4": "a", "@": "a",
   "5": "s", "$": "s", "7": "t", "+": "t", "8": "b", "6": "g", "9": "g",
@@ -79,12 +81,17 @@ const LOOKALIKES = {
   "α": "a", "ο": "o", "ε": "e", "ι": "i", "κ": "k", "ν": "v", "τ": "t",
 };
 
-// "fuck" -> f+u+c+k+  and  "ass" -> a+s{2,}, so stretched letters still
-// match but a doubled letter can't shrink to one ("ass" vs "as").
+// Turns a word into a search pattern (a "regular expression").
+// "+" means "one or more" and "{2,}" means "two or more", so:
+//   "fuck" -> f+u+c+k+   catches "fuuuck" too
+//   "ass"  -> a+s{2,}    catches "asss" but not "as"
 function pattern(word) {
   return word.replace(/(.)\1*/g, (run, ch) => (run.length > 1 ? `${ch}{2,}` : `${ch}+`));
 }
 
+// Build the search pattern for every word once, when the server starts.
+// "any" words may appear anywhere inside a word; "word" words must fill the
+// whole word ("^" = start, "$" = end), apart from the allowed starts and endings.
 const RULES = WORDS.map(([word, mode, action]) => ({
   word,
   action,
@@ -93,7 +100,11 @@ const RULES = WORDS.map(([word, mode, action]) => ({
     : new RegExp(`^${PREFIXES}${pattern(word)}${SUFFIXES}$`),
 }));
 
-// Reduce a chunk of text to bare lowercase letters, undoing disguises.
+// Reduce a chunk of text to bare lowercase letters, undoing disguises:
+//   "F.Ü.C.K!" -> lowercase -> "f.ü.c.k!"
+//              -> split accents off letters and drop them -> "f.u.c.k!"
+//              -> swap look-alikes ("!" -> "i") -> "f.u.c.ki"
+//              -> keep only a-z -> "fucki"
 function normalize(token) {
   return Array.from(
     token.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "")
@@ -103,7 +114,8 @@ function normalize(token) {
     .replace(/[^a-z]/g, "");
 }
 
-// Returns "block", "mask" or null for one normalized chunk.
+// Checks one normalized chunk against every rule. Returns "block", "mask" or
+// null (fine). A "block" match wins over any "mask" match.
 function judge(letters) {
   if (!letters || ALLOWED.has(letters)) return null;
   let result = null;
@@ -126,17 +138,20 @@ function maskToken(token) {
 // text: an already-cleaned message (single spaces between words).
 // Returns { blocked: true } or { blocked: false, text }.
 function filterMessage(text) {
+  // Split into words, and work out each word's bare-letters version.
   const tokens = text.split(" ");
   const letters = tokens.map(normalize);
-  const masked = new Array(tokens.length).fill(false);
+  const masked = new Array(tokens.length).fill(false); // which words to star out
 
+  // Check each word on its own.
   for (let i = 0; i < tokens.length; i++) {
     const verdict = judge(letters[i]);
     if (verdict === "block") return { blocked: true };
     if (verdict === "mask") masked[i] = true;
   }
 
-  // Spaced-out words: "f u c k" or "s h 1 t".
+  // Spaced-out words: "f u c k" or "s h 1 t". Find each run of 3 or more
+  // one-letter words in a row, join them up, and check the result.
   for (let i = 0; i < tokens.length; ) {
     let j = i;
     while (j < tokens.length && letters[j].length === 1) j++;
@@ -148,6 +163,7 @@ function filterMessage(text) {
     i = Math.max(j, i + 1);
   }
 
+  // Put the message back together with the caught words starred out.
   return {
     blocked: false,
     text: tokens.map((t, i) => (masked[i] ? (t.length === 1 ? "*" : maskToken(t)) : t)).join(" "),
