@@ -34,8 +34,8 @@
   const GAP = 16;             // space kept clear around the header and input
 
   // How many messages may be on screen at once, based on screen area: about
-  // one per phone-palm of space, from 6 on a small phone up to 30 on a large
-  // monitor. Past that, the oldest one fades out to make room.
+  // one per phone-palm of space: about 9 on a typical phone (6 at the very
+  // least) up to 30 on a large monitor. Past that, the oldest one fades out to make room.
   const maxOnScreen = () =>
     Math.max(6, Math.min(30, Math.floor((window.innerWidth * window.innerHeight) / 35000)));
 
@@ -259,16 +259,26 @@
   }
 
   // Runs when you press Enter in the text box.
+  let sending = false; // true while a message is on its way
   form.addEventListener("submit", async (e) => {
     e.preventDefault(); // stop the browser reloading the page, its default for forms
     const text = input.value.trim();
     if (!text) return;
-    input.disabled = true; // no double-sending while this one is on its way
+    // No double-sending while this one is on its way. This uses "read-only"
+    // rather than switching the box off, because switching it off would
+    // close a phone's keyboard after every message.
+    if (sending) return;
+    sending = true;
+    input.readOnly = true;
     try {
       const res = await fetch("/send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text }),
+        // Give up after 15 seconds (say, while Render is waking up) instead
+        // of leaving the box stuck until the browser gives up by itself.
+        // (Very old browsers lack this, so they just wait as before.)
+        signal: AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined,
       });
       // The server explains any problem in JSON, e.g. {"error": "..."}.
       const data = await res.json().catch(() => ({}));
@@ -283,8 +293,8 @@
     } catch {
       flash("Could not reach the void.");
     } finally {
-      input.disabled = false;
-      input.focus();
+      sending = false;
+      input.readOnly = false;
     }
   });
 

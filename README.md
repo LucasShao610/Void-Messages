@@ -9,7 +9,7 @@ from every visitor fade in, drift, and disappear.
 
 ## Run it locally
 
-Requires Node.js 18+. There are no dependencies to install.
+Requires Node.js 22+. There are no dependencies to install.
 
 ```
 npm start
@@ -26,7 +26,8 @@ appear in both.
     the last few messages to new visitors, and the live visitor count.
 - `wordfilter.js`: the profanity filter. Swear words are starred out
   ("f***"); messages with hateful slurs are refused. It sees through
-  capitals, accents, leetspeak, stretched letters and spaced-out letters.
+  capitals, accents, fancy and look-alike letters, leetspeak, stretched
+  letters, spaced-out letters and words split in two.
   Edit the `WORDS` list to change what's caught, and `ALLOWED` to let an
   innocent word through.
 - `public/`: the page (`index.html`, `style.css`, `app.js`).
@@ -50,8 +51,9 @@ These are constants at the top of `server.js`:
 Environment variables:
 
 - `PORT`: the port to listen on (default 3000).
+- `NODE_VERSION`: set to 22 in `render.yaml`, so Render uses that version.
 - `TRUST_PROXY=1`: set this when the site runs behind a reverse proxy, so
-  rate limiting uses the real client IP (`True-Client-IP`, then the first
+  rate limiting uses the real client IP (`True-Client-IP`, then the last
   `X-Forwarded-For` entry). Never set it without a proxy in front: anyone
   could fake those headers.
 

@@ -56,8 +56,8 @@ const BOOT = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const clients = new Map();           // every open stream (one per tab) -> its visitor's IP
 const clientsPerIp = new Map();      // IP -> how many streams that visitor has open
 const history = [];                  // the last few messages, replayed to newcomers
-const lastSent = new Map();          // IP -> when that visitor last sent a message
-let recentSends = [];                // times of all messages sent in the last second
+const lastSent = new Map();          // IP -> that visitor's latest slot ({ t: when })
+let recentSends = [];                // slots claimed in the last second, site-wide
 let nextId = 1;                      // id for the next message
 
 // Tells the browser what kind of file it is getting, by file extension.
@@ -75,12 +75,15 @@ const MIME = {
 // - X-Frame-Options: the same "no frames" rule, for older browsers.
 // - X-Content-Type-Options: trust the declared file type; never guess.
 // - Referrer-Policy: don't tell other sites a visitor came from here.
+// - Strict-Transport-Security: once visited over https, always use https for
+//   the next year (browsers ignore it on plain http, e.g. localhost).
 const SECURITY_HEADERS = {
   "Content-Security-Policy":
     "default-src 'self'; style-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
   "X-Frame-Options": "DENY",
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
+  "Strict-Transport-Security": "max-age=31536000",
 };
 
 // -----------------------------------------------------------------------------
@@ -92,16 +95,21 @@ const SECURITY_HEADERS = {
 // On Render, requests pass through Render's proxy (and Cloudflare) first, so
 // the direct connection always comes from the proxy, not the visitor. The
 // proxy writes the real address into a header instead. Those headers are only
-// trusted when TRUST_PROXY is set (render.yaml sets it): without a proxy in
+// trusted when TRUST_PROXY is "1" (render.yaml sets it): without a proxy in
 // front, anyone could write a fake address into them.
 function clientIp(req) {
-  if (process.env.TRUST_PROXY) {
-    // Cloudflare sets True-Client-IP itself and overwrites any fake one.
+  if (process.env.TRUST_PROXY === "1") {
+    // Cloudflare (which sits in front of every Render site) sets
+    // True-Client-IP itself and overwrites any fake one a visitor sends.
+    // Checked on the live site: two requests with different fake values
+    // still shared one rate limit.
     const tci = req.headers["true-client-ip"];
     if (tci) return String(tci).trim();
-    // Fallback: Render puts the real client first in X-Forwarded-For.
+    // Fallback: X-Forwarded-For is a list that each proxy adds to the end
+    // of. A visitor can write anything at the start, so only the last
+    // entry, added by the proxy nearest this server, can be trusted.
     const fwd = req.headers["x-forwarded-for"];
-    if (fwd) return String(fwd).split(",")[0].trim();
+    if (fwd) return String(fwd).split(",").pop().trim();
   }
   return req.socket.remoteAddress || "unknown";
 }
@@ -118,7 +126,17 @@ function clean(text) {
     // (zero-width spaces, text-direction overrides, soft hyphens, tags),
     // plus private-use and broken characters. Ones that are whitespace,
     // like tabs and new lines, become a space instead.
-    .replace(/[\p{Cc}\p{Cf}\p{Co}\p{Cs}]/gu, (c) => (/\s/.test(c) ? " " : ""))
+    // Two kinds are kept, because real text needs them:
+    // - a zero-width joiner or non-joiner between two visible characters.
+    //   Joiners build emoji like 👨‍👩‍👧 out of 👨 👩 👧, and Persian and
+    //   Indian scripts use both to shape letters.
+    // - the hidden "tag" letters that follow 🏴 in the England, Scotland and
+    //   Wales flags. Anywhere else they could hide text, so they go.
+    .replace(
+      /(\u{1F3F4}[\u{E0061}-\u{E007A}]{2,6}\u{E007F}|(?<=[^\s\u200C\u200D])[\u200C\u200D](?=[^\s\u200C\u200D]))|[\p{Cc}\p{Cf}\p{Co}\p{Cs}]/gu,
+      // "keep" is filled in when one of the two kinds to keep matched.
+      (c, keep) => keep || (/\s/.test(c) ? " " : "")
+    )
     // Remove characters that show as blank but don't count as whitespace
     // (a Hangul filler, Braille blank, etc.), often used to post "empty" text.
     .replace(/[͏ᅟᅠㅤﾠ⠀]/g, "")
@@ -127,9 +145,20 @@ function clean(text) {
     .replace(/(\p{M}{2})\p{M}+/gu, "$1")
     .replace(/\s+/g, " ")
     .trim();
-  // Cut by whole characters so emoji aren't split in half.
-  return Array.from(cleaned).slice(0, MAX_LENGTH).join("").trim();
+  // Cut to MAX_LENGTH characters. Count whole characters, so emoji aren't
+  // split in half, and if the cut lands inside a joined-up emoji or a letter
+  // with accents (what the screen shows as one character), drop that piece
+  // rather than show a broken one.
+  const chars = Array.from(cleaned);
+  if (chars.length <= MAX_LENGTH) return cleaned;
+  const cut = chars.slice(0, MAX_LENGTH).join("");
+  const pieces = Array.from(graphemes.segment(cut), (s) => s.segment);
+  const whole = Array.from(graphemes.segment(cleaned), (s) => s.segment);
+  if (pieces[pieces.length - 1] !== whole[pieces.length - 1]) pieces.pop();
+  return pieces.join("").trim();
 }
+// Splits text into what the screen shows as single characters.
+const graphemes = new Intl.Segmenter("en", { granularity: "grapheme" });
 
 // Sends a complete reply, always including the security headers.
 function send(res, status, headers, body) {
@@ -257,18 +286,20 @@ function handleSend(req, res) {
   // 20 messages a second across the whole site (a backstop against spam).
   const ip = clientIp(req);
   const now = Date.now();
-  if (now - (lastSent.get(ip) || 0) < RATE_LIMIT_MS) {
+  if (now - (lastSent.get(ip)?.t || 0) < RATE_LIMIT_MS) {
     return sendJson(res, 429, { error: "The void needs a moment. Try again shortly." });
   }
-  recentSends = recentSends.filter((t) => now - t < 1000);
+  recentSends = recentSends.filter((s) => now - s.t < 1000);
   if (recentSends.length >= GLOBAL_MAX_PER_SEC) {
     return sendJson(res, 429, { error: "The void is busy. Try again shortly." });
   }
-  // Mark the slot as used straight away, before reading the message. If we
-  // waited until the end, several requests sent at the same moment would
-  // all pass the check above.
-  lastSent.set(ip, now);
-  recentSends.push(now);
+  // Claim the slot straight away, before reading the message. If we waited
+  // until the end, several requests sent at the same moment would all pass
+  // the checks above. Each request gets its own slot object, so a later
+  // step can tell whether the slot on record is still this request's.
+  const slot = { t: now };
+  lastSent.set(ip, slot);
+  recentSends.push(slot);
 
   // Step 3: read the message. It arrives in pieces ("chunks"), so collect
   // them, giving up if the total gets too big.
@@ -276,14 +307,33 @@ function handleSend(req, res) {
   let size = 0;
   let done = false; // set once we've replied, so we never reply twice
 
-  // Replies with an error and gives the visitor their slot back, so a typo
-  // or an empty message doesn't make them wait 3 seconds.
+  // Hands this request's place in the site-wide count back, for requests
+  // that never became a message. Otherwise one visitor sending a stream of
+  // broken requests could fill the count and lock everyone else out.
+  const releaseGlobal = () => {
+    const i = recentSends.indexOf(slot);
+    if (i !== -1) recentSends.splice(i, 1);
+  };
+
+  // Replies with an error. The visitor waits 1 second instead of 3, so a
+  // typo is quick to fix but a flood of broken requests is still slowed.
+  // If a newer request from them has claimed a slot since, leave it alone.
   const reject = (status, error) => {
     if (done) return;
     done = true;
-    lastSent.delete(ip);
+    releaseGlobal();
+    if (lastSent.get(ip) === slot) slot.t = Date.now() - RATE_LIMIT_MS + 1000;
     sendJson(res, status, { error });
   };
+
+  // If the connection drops before the message arrives, free the
+  // site-wide place too. (Their own 3 seconds still count.)
+  res.on("close", () => {
+    if (!done) {
+      done = true;
+      releaseGlobal();
+    }
+  });
 
   req.on("data", (chunk) => {
     if (done) return;
@@ -291,11 +341,13 @@ function handleSend(req, res) {
     chunks.push(chunk);
     if (size > MAX_BODY_BYTES) {
       done = true;
+      releaseGlobal();
       res.on("finish", () => req.destroy()); // stop reading once the reply is out
       sendJson(res, 413, { error: "That message is too large." }, { Connection: "close" });
     }
   });
-  req.on("error", () => { done = true; });
+  // A broken upload is handled by the "close" step above.
+  req.on("error", () => {});
 
   // Step 4: once it has all arrived, check it and pass it on.
   req.on("end", () => {
@@ -321,7 +373,7 @@ function handleSend(req, res) {
 
     // Step 6: remember it for newcomers (keeping only the last few) and
     // broadcast it. A message with no "event:" line is a chat message.
-    const msg = { boot: BOOT, id: nextId++, text, t: now };
+    const msg = { boot: BOOT, id: nextId++, text, t: Date.now() };
     history.push(msg);
     if (history.length > HISTORY_SIZE) history.shift();
     broadcast(`data: ${JSON.stringify(msg)}\n\n`);
@@ -375,7 +427,9 @@ const server = http.createServer((req, res) => {
     // Pull out just the path ("/stream"), ignoring anything after a "?".
     let pathname;
     try {
-      pathname = new URL(req.url, "http://x").pathname;
+      // (Joined on as text, so "//file" stays a path instead of being read
+      // as the name of another website.)
+      pathname = new URL("http://x" + req.url).pathname;
     } catch {
       return send(res, 400, { "Content-Type": "text/plain" }, "Bad request");
     }
@@ -396,6 +450,10 @@ const server = http.createServer((req, res) => {
 // receiving a request; the long-lived /stream connections are unaffected.
 server.requestTimeout = 10000;
 server.headersTimeout = 10000;
+// Keep idle connections open for 65 seconds between requests. Node's default
+// is 5, shorter than Render's and Cloudflare's proxies wait, so a proxy could
+// reuse a connection just as Node closes it and the visitor would get an error.
+server.keepAliveTimeout = 65000;
 
 // Last resort: log unexpected errors instead of taking the whole site down.
 process.on("uncaughtException", (err) => console.error("Uncaught error:", err));
@@ -407,7 +465,7 @@ process.on("uncaughtException", (err) => console.error("Uncaught error:", err));
 setInterval(() => {
   broadcast(": ping\n\n");
   const cutoff = Date.now() - RATE_LIMIT_MS;
-  for (const [ip, t] of lastSent) if (t < cutoff) lastSent.delete(ip);
+  for (const [ip, slot] of lastSent) if (slot.t < cutoff) lastSent.delete(ip);
 }, HEARTBEAT_MS);
 
 // Start listening for visitors.
