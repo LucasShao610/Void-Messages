@@ -35,6 +35,10 @@ appear in both.
 Messages are kept in memory only (the last 20), so nothing is stored on disk
 and a restart clears the void.
 
+For why it's built this way (Node with no dependencies, Server-Sent Events,
+no database, no front-end framework, Render), see
+[docs/STACK.md](docs/STACK.md).
+
 ## Settings
 
 These are constants at the top of `server.js`:
